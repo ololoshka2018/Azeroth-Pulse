@@ -42,7 +42,7 @@ def main():
                 assert 0 <= node["icon"] < atlas["rows"] * atlas["cols"], node
                 assert len(node["effects"]) == node["max"], node["en"]
                 for effect in node["effects"]:
-                    assert re.search(r"[А-Яа-яЁё]", effect["text"]), node["en"]
+                    assert effect["text"] and effect["lang"] in {"ru", "en"}, node["en"]
                     assert re.fullmatch(r"[0-9a-f]{64}", effect["fingerprint"]), node["en"]
                 cells.add((row, col))
                 nodes[node_id] = (tree_index, node)
@@ -51,7 +51,8 @@ def main():
         assert {build["goal"] for build in builds} == GOALS, name
         for build in builds:
             title = f"{name} / {build['title']}"
-            if build["goal"] == "leveling":
+            assert build["source"] == "wowhead" and build["sourceUrl"] in class_data["wowheadGuides"], title
+            if "order" in build:
                 order = build["order"]
             else:
                 ranks = {int(node): count for node, count in build["ranks"].items()}

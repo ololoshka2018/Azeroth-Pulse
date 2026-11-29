@@ -2,131 +2,235 @@ package ru.ivan.azerothpulse;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
 
+/** Reads only Wowhead's published guide allocations, excluding user comments. */
 final class TalentGuides {
-    private static final Pattern LEVELING = Pattern.compile("\"levelingPath\"\\s*:\\s*");
+    static final String DATA = "https://nether.wowhead.com/forever/data/talents-classic?dv=34";
+    private static final Pattern BODY = Pattern.compile("WH\\.markup\\.printHtml\\(\\s*\"");
+    private static final Pattern TOKEN = Pattern.compile("\\[(h[23]|tab|/tab|talent)(?:[ =]([^\\]]*))?\\]([^\\[]*)", Pattern.CASE_INSENSITIVE);
+    private static final String MIN = "abcdefghjkmnpqrstvwzxyilou468-~!";
+    private static final String MAX = "ABCDEFGHJKMNPQRSTVWZXYILOU579_^.";
 
     private TalentGuides() {}
 
-    static List<JSONObject> leveling(String html) throws Exception {
-        List<JSONObject> builds = new ArrayList<>();
-        for (Element script : Jsoup.parse(html).select("script:not([src])")) {
-            String text = script.data();
-            if (!text.startsWith("window.__PRELOADED_STATE__=")) continue;
-            Matcher matches = LEVELING.matcher(text);
-            while (matches.find()) {
-                Object raw = new JSONTokener(text.substring(matches.end())).nextValue();
-                if (!(raw instanceof JSONArray) || ((JSONArray) raw).length() != 51) continue;
-                JSONArray path = (JSONArray) raw;
-                JSONArray order = new JSONArray();
-                for (int i = 0; i < path.length(); i++) order.put(path.getJSONObject(i).getInt("id"));
-                builds.add(new JSONObject().put("goal", "leveling").put("order", order));
+    static JSONObject data(String script) throws Exception {
+        String marker = "WH.setPageData(\"wow.talentCalcClassic.classicplus.data\",";
+        int start = script.indexOf(marker);
+        if (start < 0) throw new IOException("Wowhead Forever talent data missing");
+        JSONObject result = (JSONObject) new JSONTokener(script.substring(start + marker.length())).nextValue();
+        result.getJSONObject("talents");
+        result.getJSONObject("hashLayouts");
+        result.getString("hashVersion");
+        return result;
+    }
+
+    static List<JSONObject> wowhead(String html, String url, String slug, JSONObject data, JSONArray trees) throws Exception {
+        Matcher body = BODY.matcher(html);
+        if (!body.find()) throw new IOException("Wowhead guide body missing");
+        JSONTokener content = new JSONTokener(html.substring(body.end() - 1));
+        String text = (String) content.nextValue();
+        if (content.nextClean() != ',' || !"guide-body".equals(content.nextValue())) throw new IOException("Wrong guide content");
+        if (!html.contains("/forever/") || !url.startsWith("https://www.wowhead.com/forever/guide/classes/" + slug + "/")) {
+            throw new IOException("Wrong Wowhead edition or class");
+        }
+        String updated = Jsoup.parse(html).select(".guide-content-byline-changed .date-tip").text().trim();
+        String section = "", tab = "";
+        int sectionIndex = 0, variant = 0;
+        boolean leveling = url.contains("leveling");
+        List<JSONObject> result = new ArrayList<>();
+        Matcher tokens = TOKEN.matcher(text);
+        while (tokens.find()) {
+            String tag = tokens.group(1).toLowerCase(java.util.Locale.ROOT);
+            if (tag.startsWith("h")) {
+                String heading = tokens.group(3).trim();
+                if (tag.equals("h2") || heading.matches("(?i).*\\b(raid|dungeon|pvp)\\b.*")) section = heading;
+                tab = "";
+                sectionIndex++;
+                variant = 0;
+                continue;
+            }
+            if (tag.equals("tab")) {
+                Matcher label = Pattern.compile("name=(?:\"([^\"]+)\"|([^ ]+))").matcher(tokens.group(2) == null ? "" : tokens.group(2));
+                tab = label.find() ? (label.group(1) == null ? label.group(2) : label.group(1)) : "";
+                continue;
+            }
+            if (tag.equals("/tab")) { tab = ""; continue; }
+            String value = tokens.group(2).split("\\s", 2)[0];
+            String[] link = value.split("/", 3);
+            if (link.length < 2 || !slug.equals(link[0])) continue;
+            JSONObject allocation;
+            try { allocation = decode(link[1], link.length == 3 ? link[2] : "", slug, data, trees); }
+            catch (IOException invalid) { continue; }
+            variant++;
+            String lower = section.toLowerCase(java.util.Locale.ROOT);
+            List<String> goals = new ArrayList<>();
+            if (leveling) goals.add("leveling");
+            else if (lower.contains("pvp")) goals.add("pvp");
+            else {
+                if (lower.contains("raid")) goals.add("raid");
+                if (lower.contains("dungeon") || lower.contains("tank")) goals.add("dungeons");
+            }
+            for (String goal : goals) {
+                JSONObject build = new JSONObject(allocation.toString()).put("goal", goal).put("title", tab)
+                    .put("sourceKey", url.substring(url.indexOf("/classes/") + 9) + "#" + sectionIndex + "." + variant)
+                    .put("sourceUrl", url).put("sourceUpdated", updated)
+                    .put("calculatorUrl", "https://www.wowhead.com/forever/talent-calc/" + value);
+                if (!goal.equals("leveling")) build.remove("order");
+                result.add(build);
             }
         }
-        return nonempty(builds);
+        if (result.isEmpty()) throw new IOException("No recognizable Wowhead builds");
+        return result;
     }
 
-    static List<JSONObject> monster(String html) throws Exception {
-        Document page = Jsoup.parse(html);
-        JSONArray trees = null;
-        for (Element script : page.select("script:not([src])")) {
-            String text = script.data();
-            if (!text.startsWith("{\"locale\":") || !text.contains("\"cls\"")) continue;
-            trees = new JSONObject(text).getJSONObject("cls").getJSONArray("trees");
-            break;
-        }
-        if (trees == null) throw new IOException("Guide tree missing");
-        JSONArray layout = layout(trees, true);
-        List<JSONObject> builds = new ArrayList<>();
-        for (Element button : page.select("button[data-rb-code][data-rb-name][data-rb-goal]")) {
-            String label = button.attr("data-rb-name");
-            String goal = button.attr("data-rb-goal");
-            if (goal.equals("leveling")) continue;
-            if (label.matches("(?i).*\\braid\\b.*")) goal = "raid";
-            builds.add(candidate(label, label, goal, "", button.attr("data-rb-code"), layout));
-        }
-        return nonempty(builds);
-    }
-
-    static List<JSONObject> meta(String html) throws Exception {
-        for (Element script : Jsoup.parse(html).select("script:not([src])")) {
-            String text = script.data();
-            if (!text.startsWith("self.__next_f.push([") || !text.contains("\\\"presets\\\"")
-                    || !text.contains("\\\"trees\\\"")) continue;
-            Object raw = new JSONTokener(text.substring(text.indexOf(',') + 1)).nextValue();
-            if (!(raw instanceof String)) continue;
-            String decoded = (String) raw;
-            JSONArray layout = layout(arrayAfter(decoded, "\"trees\":"), false);
-            JSONArray presets = arrayAfter(decoded, "\"presets\":");
-            List<JSONObject> builds = new ArrayList<>();
-            for (int i = 0; i < presets.length(); i++) {
-                JSONObject preset = presets.getJSONObject(i);
-                String role = preset.getString("role");
-                if (role.equals("Leveling")) continue;
-                String goal = role.equals("PvP") ? "pvp" : role.equals("Tank") ? "dungeons" : "raid";
-                builds.add(candidate(preset.getString("id"), preset.getString("title"), goal,
-                    role, preset.getString("code"), layout));
-            }
-            return nonempty(builds);
-        }
-        throw new IOException("Preset guide missing");
-    }
-
-    private static JSONArray arrayAfter(String text, String marker) throws Exception {
-        int start = text.indexOf(marker);
-        if (start < 0) throw new IOException("Guide section missing");
-        return (JSONArray) new JSONTokener(text.substring(start + marker.length())).nextValue();
-    }
-
-    private static JSONArray layout(JSONArray trees, boolean sort) throws Exception {
-        if (trees.length() != 3) throw new IOException("Unsupported guide layout");
-        JSONArray result = new JSONArray();
+    static JSONObject treeData(String name, JSONObject data, JSONArray trees) throws Exception {
+        JSONArray specs = new JSONArray();
         for (int i = 0; i < trees.length(); i++) {
-            JSONArray talents = trees.getJSONObject(i).getJSONArray("talents");
-            List<JSONObject> sorted = new ArrayList<>();
-            for (int j = 0; j < talents.length(); j++) sorted.add(talents.getJSONObject(j));
-            if (sort) sorted.sort(java.util.Comparator.comparingInt(node -> node.optInt("row") * 4 + node.optInt("col")));
-            JSONArray ids = new JSONArray();
-            for (JSONObject node : sorted) ids.put(node.getInt("id"));
-            result.put(ids);
+            JSONObject tree = trees.getJSONObject(i);
+            JSONArray talents = new JSONArray();
+            for (JSONObject node : current(data, tree, name.toLowerCase(java.util.Locale.ROOT))) {
+                int max = node.getJSONArray("ranks").length();
+                JSONArray descriptions = new JSONArray();
+                for (int rank = 1; rank <= max; rank++) descriptions.put(node.getJSONObject("descriptions").optString(String.valueOf(rank)));
+                JSONArray requires = node.optJSONArray("requires");
+                if (requires != null && requires.length() > 1) throw new IOException("Unsupported talent prerequisites");
+                JSONObject talent = new JSONObject().put("id", node.getInt("id")).put("name", node.getString("name"))
+                    .put("row", node.getInt("row")).put("col", node.getInt("col")).put("maxRanks", max).put("desc", descriptions);
+                if (requires != null && requires.length() == 1) {
+                    JSONObject req = requires.getJSONObject(0);
+                    talent.put("prereq", req.getInt("id"));
+                }
+                talents.put(talent);
+            }
+            specs.put(new JSONObject().put("name", tree.getString("en")).put("talents", talents));
         }
-        return result;
+        return new JSONObject().put("class", new JSONObject().put("name", name).put("specs", specs));
     }
 
-    private static JSONObject candidate(String key, String title, String goal, String role, String code,
-            JSONArray layout) throws Exception {
-        return new JSONObject().put("sourceKey", key).put("title", title).put("goal", goal)
-            .put("role", role).put("ranks", decode(code, layout));
+    private static List<JSONObject> current(JSONObject data, JSONObject tree, String slug) throws Exception {
+        String spec = Character.toUpperCase(slug.charAt(0)) + slug.substring(1) + tree.getString("en").replace(" ", "");
+        JSONObject all = data.getJSONObject("trees");
+        switch (spec) {
+            case "PaladinRetribution": spec = "PaladinCombat"; break;
+            case "ShamanElemental": spec = "ShamanElementalCombat"; break;
+            case "WarlockAffliction": spec = "WarlockCurses"; break;
+            case "WarlockDemonology": spec = "WarlockSummoning"; break;
+            default: break;
+        }
+        String id = null;
+        for (java.util.Iterator<String> keys = all.keys(); keys.hasNext();) {
+            String key = keys.next();
+            if (all.getJSONObject(key).getString("description").equals(spec)) { id = key; break; }
+        }
+        if (id == null) throw new IOException("Wowhead branch missing");
+        JSONObject talents = data.getJSONObject("talents").getJSONObject(id);
+        List<JSONObject> nodes = new ArrayList<>();
+        for (java.util.Iterator<String> keys = talents.keys(); keys.hasNext();) nodes.add(talents.getJSONObject(keys.next()));
+        nodes.sort(Comparator.comparingInt(node -> node.optInt("row") * 4 + node.optInt("col")));
+        return nodes;
     }
 
-    private static JSONObject decode(String code, JSONArray layout) throws Exception {
-        JSONObject result = new JSONObject();
-        String[] groups = code.split("-", -1);
-        if (groups.length > 3) return result;
-        for (int i = 0; i < groups.length; i++) {
-            String group = groups[i];
-            JSONArray ids = layout.getJSONArray(i);
-            if (group.length() > ids.length() || !group.matches("[0-9]*")) return new JSONObject();
-            for (int j = 0; j < group.length(); j++) {
-                int rank = group.charAt(j) - '0';
-                if (rank > 0) result.put(Integer.toString(ids.getInt(j)), rank);
+    private static JSONObject decode(String hash, String orderCode, String slug, JSONObject data, JSONArray trees) throws Exception {
+        String version = data.getString("hashVersion");
+        JSONObject historical = data.getJSONObject("hashLayouts");
+        if (!hash.startsWith(version)) {
+            version = null;
+            for (java.util.Iterator<String> keys = historical.keys(); keys.hasNext();) {
+                String key = keys.next();
+                if (hash.startsWith(key) && (version == null || key.length() > version.length())) version = key;
             }
         }
-        return result;
+        if (version == null) throw new IOException("Unknown Wowhead talent encoding");
+        String[] groups = hash.substring(version.length()).split("_", 2)[0].split("-", -1);
+        if (groups.length > 3) throw new IOException("Invalid Wowhead build");
+        JSONArray alternatives = historical.optJSONArray(version);
+        if (alternatives == null) alternatives = new JSONArray().put(JSONObject.NULL);
+        // Wowhead publishes an explicit layout hint when an old hash is ambiguous.
+        int hint = data.optJSONObject("hashLayoutHints") == null ? -1
+            : data.getJSONObject("hashLayoutHints").optInt(slug + "/" + hash.split("_", 2)[0], -1);
+        for (int attempt = 0; attempt < alternatives.length(); attempt++) {
+            int index = hint >= 0 && hint < alternatives.length() ? (attempt == 0 ? hint : attempt <= hint ? attempt - 1 : attempt) : attempt;
+            JSONObject old = alternatives.optJSONObject(index);
+            JSONObject ranks = new JSONObject();
+            JSONArray slots = new JSONArray();
+            boolean valid = true;
+            for (int branch = 0; branch < 3; branch++) {
+                JSONObject tree = trees.getJSONObject(branch);
+                List<JSONObject> now = current(data, tree, slug);
+                String specId = now.isEmpty() ? "" : findSpec(data, now.get(0).getInt("id"));
+                JSONArray layout = old == null ? null : old.optJSONArray(specId);
+                String group = branch < groups.length ? groups[branch] : "";
+                if (!group.matches("[0-9]*") || group.length() > (layout == null ? now.size() : layout.length())) { valid = false; break; }
+                Map<String, JSONObject> names = new HashMap<>();
+                for (JSONObject node : now) names.put(node.getString("name"), node);
+                JSONArray branchSlots = new JSONArray();
+                int count = layout == null ? now.size() : layout.length();
+                int[] picked = new int[count];
+                for (int slot = 0; slot < count; slot++) {
+                    JSONArray former = layout == null ? null : layout.getJSONArray(slot);
+                    JSONObject node = former == null ? now.get(slot) : names.get(former.getString(4));
+                    if (node == null && former != null) {
+                        for (JSONObject candidate : now) {
+                            if (candidate.optInt("row") == former.getInt(0) && candidate.optInt("col") == former.getInt(1)
+                                    && candidate.getJSONArray("ranks").optInt(0) == former.getInt(3)) node = candidate;
+                        }
+                    }
+                    int rank = slot < group.length() ? group.charAt(slot) - '0' : 0;
+                    int maximum = former == null ? now.get(slot).getJSONArray("ranks").length() : former.getInt(2);
+                    if (rank > maximum || (rank > 0 && (node == null || rank > node.getJSONArray("ranks").length()))) valid = false;
+                    if (former != null && rank > 0) {
+                        int prior = 0;
+                        for (int j = 0; j < slot; j++) if (layout.getJSONArray(j).getInt(0) < former.getInt(0)) prior += picked[j];
+                        if (prior < former.getInt(5)) valid = false;
+                        JSONArray requirements = former.getJSONArray(6);
+                        for (int j = 0; j < requirements.length(); j++) {
+                            JSONArray req = requirements.getJSONArray(j);
+                            if (req.getInt(0) >= slot || picked[req.getInt(0)] < req.getInt(1)) valid = false;
+                        }
+                    }
+                    picked[slot] = rank;
+                    branchSlots.put(new JSONObject().put("id", node == null ? 0 : node.getInt("id")).put("max", maximum));
+                    if (rank > 0 && node != null) ranks.put(String.valueOf(node.getInt("id")), rank);
+                }
+                slots.put(branchSlots);
+            }
+            if (!valid) continue;
+            JSONObject result = new JSONObject().put("ranks", ranks);
+            if (!orderCode.isEmpty()) {
+                JSONArray order = new JSONArray();
+                int branch = -1;
+                for (char c : orderCode.toCharArray()) {
+                    if (c >= '0' && c <= '2') { branch = c - '0'; continue; }
+                    int slot = MIN.indexOf(c), repeat = 1;
+                    if (slot < 0) { slot = MAX.indexOf(c); repeat = -1; }
+                    if (branch < 0 || slot < 0 || slot >= slots.getJSONArray(branch).length()) throw new IOException("Invalid Wowhead talent order");
+                    JSONObject point = slots.getJSONArray(branch).getJSONObject(slot);
+                    if (repeat < 0) repeat = point.getInt("max");
+                    for (int n = 0; n < repeat; n++) order.put(point.getInt("id"));
+                }
+                if (order.length() == 51) result.put("order", order);
+            }
+            return result;
+        }
+        throw new IOException("Wowhead talent layout no longer matches");
     }
 
-    private static List<JSONObject> nonempty(List<JSONObject> builds) throws IOException {
-        builds.removeIf(build -> build.has("ranks") && build.optJSONObject("ranks").length() == 0);
-        if (builds.isEmpty()) throw new IOException("Guide contains no recognizable builds");
-        return builds;
+    private static String findSpec(JSONObject data, int talentId) throws Exception {
+        JSONObject talents = data.getJSONObject("talents");
+        for (java.util.Iterator<String> keys = talents.keys(); keys.hasNext();) {
+            String id = keys.next();
+            if (talents.getJSONObject(id).has(String.valueOf(talentId))) return id;
+        }
+        throw new IOException("Wowhead talent missing");
     }
 }

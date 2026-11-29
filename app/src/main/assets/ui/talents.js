@@ -119,6 +119,7 @@ const Talents = (() => {
   }
 
   function sprite(node) {
+    if (Number.isInteger(node.extraIcon)) return `<span class="talent-sprite" style="background-image:url(classic/talent-extra-atlas.png);--atlas-cols:300%;--atlas-rows:100%;--icon-x:${node.extraIcon * 50}%;--icon-y:0%" aria-hidden="true"></span>`;
     if (!Number.isInteger(node.icon)) return '<span class="talent-sprite empty" aria-hidden="true"></span>';
     const x = (node.icon % data.atlas.cols) / (data.atlas.cols - 1) * 100;
     const y = Math.floor(node.icon / data.atlas.cols) / (data.atlas.rows - 1) * 100;
@@ -250,6 +251,8 @@ const Talents = (() => {
       <article class="panel talent-build">
         ${build ? `<header><h3>${escape(build.title)}</h3><p>${escape(build.role)} · ${build.split.join('/')}${build.order ? '' : ' · 60-й уровень'}</p></header>
         ${build.note ? `<p class="talent-note">${escape(build.note)}</p>` : ''}
+        <p class="fine">Wowhead${build.sourceUpdated ? ` · Обновлено ${escape(build.sourceUpdated)}` : ''}</p>
+        <button class="link-button" data-action="talent-source" data-value="${escape(build.sourceUrl || '')}">Открыть гайд Wowhead</button>
         ${freshness(build, build.cached ? 'saved' : status(), null)}
         ${build.cached ? '<p class="fine">Сохранённый билд · сверены требования дерева</p>' : ''}
         ${builds.length > 1 ? `<div class="talent-options" role="group" aria-label="Готовый билд">${buildButtons}</div>` : ''}
@@ -266,6 +269,7 @@ const Talents = (() => {
 
   function action(key, value) {
     switch (key) {
+      case 'talent-source': window.Pulse?.openTalentGuide?.(value); return true;
       case 'talent-retry': load(); break;
       case 'talent-class':
         if (!Object.hasOwn(data.classes, value)) return false;

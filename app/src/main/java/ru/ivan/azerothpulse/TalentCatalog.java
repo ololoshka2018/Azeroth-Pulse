@@ -19,13 +19,6 @@ import org.json.JSONObject;
 
 /** Combines public build lists with the current rules for a single class. */
 final class TalentCatalog {
-    private static final String ARMORY = "https://armorywowforever.com/api/forever/talents/";
-    private static final String MOBALYTICS = "https://mobalytics.gg/wow-forever/classes/";
-    private static final String MMONSTER = "https://mmonster.co/wow-forever/tools/talent-calculator/";
-    private static final String METAMMO = "https://metammo.com/wow-forever/talents/";
-    private static final String[] GOALS = {"leveling", "dungeons", "raid", "pvp"};
-    private static final String[] SOURCES = {"mob", "mm", "meta"};
-
     interface Download { String get(String address) throws Exception; }
 
     private TalentCatalog() {}
@@ -34,128 +27,66 @@ final class TalentCatalog {
             Download download) throws Exception {
         if (!TalentStats.isClass(name)) throw new IOException("Unknown class");
         String slug = name.toLowerCase(Locale.ROOT);
-        JSONObject raw = new JSONObject(download.get(ARMORY + slug));
-        String version = raw.getString("version");
-        if (!"wowf".equals(raw.getString("product")) || raw.getInt("points") != 51 || raw.getInt("maxLevel") != 60
-                || raw.getInt("firstLevel") != 10 || raw.getInt("pointsPerRow") != 5
-                || !version.matches("[0-9]{1,8}(\\.[0-9]{1,8}){3}")
-                || compareVersion(version, previous.optString("version", seedVersion)) < 0) {
-            throw new IOException("Unsupported or older talent tree");
-        }
-
-        Tree tree = new Tree(name, raw, seed);
-        JSONArray curated = seed.getJSONArray("builds");
-        JSONArray oldBuilds = previous.getJSONArray("builds");
-        List<JSONObject> accepted = new ArrayList<>();
-        Set<String> refreshed = new HashSet<>();
-
-        for (String source : SOURCES) {
-            List<JSONObject> candidates;
-            try {
-                switch (source) {
-                    case "mob": candidates = TalentGuides.leveling(download.get(MOBALYTICS + slug + "-leveling-guide")); break;
-                    case "mm": candidates = TalentGuides.monster(download.get(MMONSTER + slug)); break;
-                    default: candidates = TalentGuides.meta(download.get(METAMMO + slug)); break;
-                }
-            } catch (Exception unavailable) {
-                continue;
-            }
-            refreshed.add(source);
-            Set<String> paths = new HashSet<>();
-            for (JSONObject candidate : candidates) {
-                JSONArray order = candidate.optJSONArray("order");
-                JSONObject ranks = candidate.optJSONObject("ranks");
-                if (order != null) ranks = tree.countOrder(order);
-                JSONArray split = tree.split(ranks);
-                if (split == null) continue;
-                JSONObject spec = tree.dominant(split);
-                String sourceKey = order == null ? candidate.optString("sourceKey") : spec.getString("en");
-                if (sourceKey.isEmpty() || sourceKey.length() > 110 || (order != null && !paths.add(sourceKey))) continue;
-                boolean curatedGoal = false;
-                for (int i = 0; i < curated.length(); i++) {
-                    JSONObject preset = curated.getJSONObject(i);
-                    if (!source.equals(preset.optString("source")) || !sourceKey.equals(preset.optString("sourceKey"))) continue;
-                    accepted.add(build(candidate, preset, spec, source, sourceKey, preset.getString("goal"), split));
-                    curatedGoal = true;
-                }
-                if (!curatedGoal && isGoal(candidate.optString("goal"))) {
-                    accepted.add(build(candidate, null, spec, source, sourceKey, candidate.getString("goal"), split));
-                }
-            }
-        }
-
-        if (refreshed.isEmpty() && version.equals(previous.optString("version", seedVersion))) {
-            throw new IOException("No current guides available");
-        }
+        JSONObject guideData = TalentGuides.data(download.get(TalentGuides.DATA));
+        String version = guideData.getString("hashVersion");
+        Tree tree = new Tree(name, TalentGuides.treeData(name, guideData, seed.getJSONArray("trees")), seed);
+        JSONArray guides = seed.getJSONArray("wowheadGuides");
         Map<String, JSONObject> merged = new LinkedHashMap<>();
-        for (int i = 0; i < curated.length(); i++) {
-            JSONObject preset = curated.getJSONObject(i);
-            for (JSONObject candidate : accepted) {
-                if (key(preset).equals(key(candidate))) addUnique(merged, candidate);
+        boolean partial = false;
+        for (int i = 0; i < guides.length(); i++) {
+            String url = guides.getString(i);
+            try {
+                List<JSONObject> candidates = TalentGuides.wowhead(download.get(url), url, slug, guideData, tree.trees);
+                int accepted = 0;
+                for (JSONObject candidate : candidates) {
+                    JSONObject ranks = candidate.optJSONObject("ranks");
+                    JSONArray order = candidate.optJSONArray("order");
+                    if (order != null) {
+                        JSONObject ordered = tree.countOrder(order);
+                        if (ordered == null || !signature(ranks).equals(signature(ordered))) continue;
+                    }
+                    JSONArray split = tree.split(ranks);
+                    if (split == null) continue;
+                    JSONObject spec = tree.dominant(split);
+                    String goal = candidate.getString("goal");
+                    String label = candidate.optString("title");
+                    String title = spec.getString("label") + " · " + goalLabel(goal)
+                        + (label.isEmpty() ? "" : " · " + label.substring(0, Math.min(70, label.length())));
+                    JSONObject entry = new JSONObject(candidate.toString()).put("source", "wowhead")
+                        .put("title", title).put("role", goalLabel(goal)).put("split", split)
+                        .put("checked", Instant.now().toString());
+                    merged.put(key(entry), entry);
+                    accepted++;
+                }
+                if (accepted == 0) throw new IOException("No valid current Wowhead builds");
+            } catch (Exception unavailable) {
+                partial = true;
+                JSONArray previousBuilds = previous.optJSONArray("builds");
+                if (previousBuilds == null) continue;
+                for (int j = 0; j < previousBuilds.length(); j++) {
+                    JSONObject old = previousBuilds.getJSONObject(j);
+                    if (!"wowhead".equals(old.optString("source")) || !url.equals(old.optString("sourceUrl"))) continue;
+                    JSONObject ranks = old.optJSONObject("ranks");
+                    JSONArray split = tree.split(ranks);
+                    if (split != null && (old.optJSONArray("order") == null || tree.countOrder(old.getJSONArray("order")) != null)) {
+                        JSONObject cached = new JSONObject(old.toString()).put("split", split).put("cached", true);
+                        merged.put(key(cached), cached);
+                    }
+                }
             }
         }
-        for (JSONObject candidate : accepted) addUnique(merged, candidate);
-
-        boolean partial = refreshed.size() != SOURCES.length;
-        for (int i = 0; i < oldBuilds.length(); i++) {
-            JSONObject old = oldBuilds.getJSONObject(i);
-            if (!refreshed.contains(old.optString("source"))) preserve(tree, merged, old);
-        }
-        for (String goal : GOALS) {
-            boolean covered = false;
-            for (JSONObject entry : merged.values()) covered |= goal.equals(entry.getString("goal"));
-            if (covered) continue;
-            partial = true;
-            for (int i = 0; i < oldBuilds.length(); i++) {
-                JSONObject old = oldBuilds.getJSONObject(i);
-                if (goal.equals(old.getString("goal"))) preserve(tree, merged, old);
-            }
-        }
+        if (merged.isEmpty()) throw new IOException("No Wowhead builds available for this tree");
         return new JSONObject().put("version", version).put("checked", Instant.now().toString())
-            .put("treeChecked", Instant.now().toString())
+            .put("treeChecked", Instant.now().toString()).put("provider", "wowhead")
             .put("partial", partial).put("trees", tree.trees).put("builds", new JSONArray(merged.values()));
     }
 
-    private static boolean isGoal(String value) {
-        for (String goal : GOALS) if (goal.equals(value)) return true;
-        return false;
-    }
-
-    private static int compareVersion(String left, String right) {
-        String[] a = left.split("\\.");
-        String[] b = right.split("\\.");
-        for (int i = 0; i < a.length; i++) {
-            int comparison = Integer.compare(Integer.parseInt(a[i]), Integer.parseInt(b[i]));
-            if (comparison != 0) return comparison;
-        }
-        return 0;
-    }
-
-    private static JSONObject build(JSONObject raw, JSONObject curated, JSONObject spec, String source,
-            String sourceKey, String goal, JSONArray split) throws Exception {
-        boolean leveling = raw.has("order");
-        String original = raw.optString("title");
-        String title = curated != null ? curated.getString("title")
-            : leveling ? "Прокачка · " + spec.getString("label")
-            : spec.getString("label") + " · " + original.substring(0, Math.min(85, original.length()));
-        String role = curated != null ? curated.getString("role")
-            : leveling ? "Соло-прокачка" : displayRole(raw.optString("role"));
-        JSONObject entry = new JSONObject().put("goal", goal).put("title", title).put("role", role)
-            .put("checked", Instant.now().toString())
-            .put("source", source).put("sourceKey", sourceKey).put("split", split);
-        String field = leveling ? "order" : "ranks";
-        entry.put(field, raw.get(field));
-        if (curated != null && signature(curated).equals(signature(entry))) entry.put("note", curated.optString("note"));
-        return entry;
-    }
-
-    private static String displayRole(String role) {
-        switch (role) {
-            case "Tank": return "Танк";
-            case "Healer": return "Лекарь";
-            case "Raid DPS": return "Урон";
-            case "PvP": return "PvP";
-            default: return "Готовый билд";
+    private static String goalLabel(String goal) {
+        switch (goal) {
+            case "leveling": return "Прокачка";
+            case "dungeons": return "Подземелья";
+            case "raid": return "Рейды";
+            default: return "PvP";
         }
     }
 
@@ -163,30 +94,13 @@ final class TalentCatalog {
         return build.optString("source") + "|" + build.optString("sourceKey") + "|" + build.optString("goal");
     }
 
-    private static String signature(JSONObject build) {
-        JSONArray order = build.optJSONArray("order");
-        if (order != null) return build.optString("goal") + order;
-        JSONObject ranks = build.optJSONObject("ranks");
-        if (ranks == null) return "";
+    private static String signature(JSONObject ranks) {
         List<String> ids = new ArrayList<>();
         ranks.keys().forEachRemaining(ids::add);
         Collections.sort(ids);
-        StringBuilder result = new StringBuilder(build.optString("goal"));
+        StringBuilder result = new StringBuilder();
         for (String id : ids) result.append('|').append(id).append(':').append(ranks.optInt(id));
         return result.toString();
-    }
-
-    private static void addUnique(Map<String, JSONObject> builds, JSONObject value) {
-        if (builds.size() < 100) builds.putIfAbsent(signature(value), value);
-    }
-
-    private static void preserve(Tree tree, Map<String, JSONObject> builds, JSONObject entry) throws Exception {
-        JSONArray order = entry.optJSONArray("order");
-        JSONArray split = tree.split(order == null ? entry.optJSONObject("ranks") : tree.countOrder(order));
-        if (split != null) {
-            JSONObject copy = new JSONObject(entry.toString()).put("split", split).put("cached", true);
-            addUnique(builds, copy);
-        }
     }
 
     static JSONArray effects(JSONObject talent, JSONObject known, int max) throws Exception {
@@ -257,6 +171,7 @@ final class TalentCatalog {
                         .put("row", node.row).put("col", node.col).put("max", node.max);
                     if (known != null && english.equals(known.optString("en"))) {
                         item.put("name", known.getString("name")).put("icon", known.opt("icon"));
+                        if (known.has("extraIcon")) item.put("extraIcon", known.getInt("extraIcon"));
                     }
                     item.put("effects", effects(talent, known, node.max));
                     if (node.req != 0) item.put("req", node.req);

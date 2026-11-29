@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         preferences = getSharedPreferences("pulse", MODE_PRIVATE);
-        talentCache = getSharedPreferences("talentCatalogV1", MODE_PRIVATE);
+        talentCache = getSharedPreferences("talentCatalogWowheadV2", MODE_PRIVATE);
         talentChanges = new TalentChanges(talentCache);
         appUpdates = new AppUpdates(preferences, network, main, this::publishState, BuildConfig.VERSION_NAME);
         apkUpdater = new ApkUpdater(this, network, main, this::publishState);
@@ -525,6 +525,12 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public String cachedTalentCatalog(String name) {
             return TalentStats.isClass(name) ? talentCache.getString(name, "") : "";
+        }
+
+        @JavascriptInterface public void openTalentGuide(String url) {
+            if (url != null && url.matches("https://www\\.wowhead\\.com/forever/guide/classes/[a-z/-]+")) {
+                runOnUiThread(() -> openExternal(url));
+            }
         }
 
         @JavascriptInterface public String talentClass() { return selectedTalentClass(); }
