@@ -24,13 +24,19 @@
 
 ## Скриншоты
 
-Экраны версии 1.2.0. Для скриншотов использованы сохранённые данные и демонстрационный профиль.
+Скриншоты приложения на Android.
 
-| Миры | Персонаж |
+| Таланты | Персонаж |
 | --- | --- |
-| ![Карточки миров EU](docs/screenshots/worlds.jpg) | ![Профиль персонажа и экипировка](docs/screenshots/character.jpg) |
-| **Таланты** | **Новости** |
-| ![Подборки талантов и билдов](docs/screenshots/talents.jpg) | ![Лента новостей](docs/screenshots/news.jpg) |
+| <img src="docs/screenshots/1.2.0/talents.jpg" alt="Билды и таланты Wowhead" width="300"> | <img src="docs/screenshots/1.2.0/character.jpg" alt="Профиль персонажа и экипировка" width="300"> |
+
+| Миры | Население |
+| --- | --- |
+| <img src="docs/screenshots/1.2.0/worlds.jpg" alt="Карточки миров EU" width="300"> | <img src="docs/screenshots/1.2.0/population.jpg" alt="Перепись персонажей по классам" width="300"> |
+
+**Новости**
+
+<img src="docs/screenshots/1.2.0/news.jpg" alt="Лента новостей WoW: Forever" width="300">
 
 ## Установка и обновления
 
