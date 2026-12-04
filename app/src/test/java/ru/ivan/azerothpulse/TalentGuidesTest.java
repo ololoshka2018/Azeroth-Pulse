@@ -17,9 +17,11 @@ public final class TalentGuidesTest {
     private JSONObject data() throws Exception {
         try (java.io.InputStream input = getClass().getResourceAsStream("/wowhead-rogue-layout.json")) {
             JSONObject raw = new JSONObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
-            for (String branch : raw.getJSONObject("talents").keySet()) {
+            for (java.util.Iterator<String> branches = raw.getJSONObject("talents").keys(); branches.hasNext();) {
+                String branch = branches.next();
                 JSONObject talents = raw.getJSONObject("talents").getJSONObject(branch);
-                for (String id : talents.keySet()) {
+                for (java.util.Iterator<String> ids = talents.keys(); ids.hasNext();) {
+                    String id = ids.next();
                     JSONObject node = talents.getJSONObject(id);
                     node.put("nameEnus", node.getString("name")).put("name", "Русский талант " + id);
                 }
