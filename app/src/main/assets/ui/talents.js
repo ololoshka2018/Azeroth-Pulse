@@ -132,7 +132,7 @@ const Talents = (() => {
     const step = (index, label) => {
       const node = nodes[build.order[index]];
       return `<button class="talent-step" data-action="talent-node" data-value="${node.id}">
-        ${sprite(node)}<span><small>${label}</small><strong>${escape(node.name)} <em>${rankAt(index)}/${node.max}</em></strong></span></button>`;
+        ${sprite(node)}<span><small>${label}${effect.lang === 'en' ? ' · Оригинал Wowhead' : ''}</small><strong>${escape(node.name)} <em>${rankAt(index)}/${node.max}</em></strong></span></button>`;
     };
     const path = build.order.map((id, index) => {
       const node = nodes[id];
@@ -155,7 +155,7 @@ const Talents = (() => {
     const shownRank = Math.max(1, rank);
     const current = node.effects?.[shownRank - 1];
     const next = rank > 0 && rank < node.max ? node.effects?.[rank] : null;
-    const line = (effect, label) => `<div class="talent-effect"><small>${label}</small>
+    const line = (effect, label) => `<div class="talent-effect"><small>${label}${effect.lang === 'en' ? ' · Оригинал Wowhead' : ''}</small>
       <p lang="${effect.lang === 'en' ? 'en' : 'ru'}">${escape(effect.text)}</p></div>`;
     return `<div class="talent-tip">
       <strong>${escape(node.name)} · ${rank}/${node.max}</strong>

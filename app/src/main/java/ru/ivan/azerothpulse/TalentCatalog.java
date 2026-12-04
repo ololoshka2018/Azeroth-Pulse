@@ -77,7 +77,7 @@ final class TalentCatalog {
         }
         if (merged.isEmpty()) throw new IOException("No Wowhead builds available for this tree");
         return new JSONObject().put("version", version).put("checked", Instant.now().toString())
-            .put("treeChecked", Instant.now().toString()).put("provider", "wowhead")
+            .put("treeChecked", Instant.now().toString()).put("provider", "wowhead").put("textLocale", "ru")
             .put("partial", partial).put("trees", tree.trees).put("builds", new JSONArray(merged.values()));
     }
 
@@ -117,13 +117,22 @@ final class TalentCatalog {
                 continue;
             }
             hasDescription = true;
+            if ("ru".equals(talent.optString("locale"))) {
+                text = TalentGuides.description(text);
+                if (text.isEmpty()) { result.put(JSONObject.NULL); continue; }
+            }
             JSONObject translation = localized == null ? null : localized.optJSONObject(i);
             StringBuilder fingerprint = new StringBuilder(64);
             for (byte value : digest.digest(text.getBytes(StandardCharsets.UTF_8))) {
                 fingerprint.append(Character.forDigit((value & 0xff) >>> 4, 16));
                 fingerprint.append(Character.forDigit(value & 0x0f, 16));
             }
-            if (translation != null && fingerprint.toString().equals(translation.optString("fingerprint"))) {
+            if ("ru".equals(talent.optString("locale"))) {
+                // Wowhead can leave individual new descriptions in English; never machine-translate them.
+                String lang = java.util.regex.Pattern.compile("[А-Яа-яЁё]").matcher(text).find() ? "ru" : "en";
+                result.put(new JSONObject().put("text", text).put("lang", lang)
+                    .put("source", "wowhead-ru").put("fingerprint", fingerprint.toString()));
+            } else if (translation != null && fingerprint.toString().equals(translation.optString("fingerprint"))) {
                 result.put(new JSONObject().put("text", translation.getString("text")).put("lang", translation.optString("lang", "ru")).put("fingerprint", fingerprint.toString()));
             } else {
                 result.put(new JSONObject().put("text", text).put("lang", "en").put("fingerprint", fingerprint.toString()));
@@ -173,6 +182,7 @@ final class TalentCatalog {
                         item.put("name", known.getString("name")).put("icon", known.opt("icon"));
                         if (known.has("extraIcon")) item.put("extraIcon", known.getInt("extraIcon"));
                     }
+                    if ("ru".equals(talent.optString("locale"))) item.put("name", talent.getString("localizedName"));
                     item.put("effects", effects(talent, known, node.max));
                     if (node.req != 0) item.put("req", node.req);
                     output.put(item);

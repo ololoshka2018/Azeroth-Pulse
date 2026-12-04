@@ -16,7 +16,15 @@ public final class TalentGuidesTest {
 
     private JSONObject data() throws Exception {
         try (java.io.InputStream input = getClass().getResourceAsStream("/wowhead-rogue-layout.json")) {
-            return new JSONObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            JSONObject raw = new JSONObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            for (String branch : raw.getJSONObject("talents").keySet()) {
+                JSONObject talents = raw.getJSONObject("talents").getJSONObject(branch);
+                for (String id : talents.keySet()) {
+                    JSONObject node = talents.getJSONObject(id);
+                    node.put("nameEnus", node.getString("name")).put("name", "Русский талант " + id);
+                }
+            }
+            return TalentGuides.data("WH.setPageData(\"wow.talentCalcClassic.classicplus.data\"," + raw + ");");
         }
     }
 

@@ -15,7 +15,7 @@ import org.jsoup.Jsoup;
 
 /** Reads only Wowhead's published guide allocations, excluding user comments. */
 final class TalentGuides {
-    static final String DATA = "https://nether.wowhead.com/forever/data/talents-classic?dv=34";
+    static final String DATA = "https://nether.wowhead.com/forever/ru/data/talents-classic?dv=34";
     private static final Pattern BODY = Pattern.compile("WH\\.markup\\.printHtml\\(\\s*\"");
     private static final Pattern TOKEN = Pattern.compile("\\[(h[23]|tab|/tab|talent)(?:[ =]([^\\]]*))?\\]([^\\[]*)", Pattern.CASE_INSENSITIVE);
     private static final String MIN = "abcdefghjkmnpqrstvwzxyilou468-~!";
@@ -31,6 +31,20 @@ final class TalentGuides {
         result.getJSONObject("talents");
         result.getJSONObject("hashLayouts");
         result.getString("hashVersion");
+        // Historical allocations use English names even in the Russian database.
+        JSONObject branches = result.getJSONObject("talents");
+        for (java.util.Iterator<String> branchIds = branches.keys(); branchIds.hasNext();) {
+            String branch = branchIds.next();
+            JSONObject talents = branches.getJSONObject(branch);
+            for (java.util.Iterator<String> talentIds = talents.keys(); talentIds.hasNext();) {
+                String id = talentIds.next();
+                JSONObject talent = talents.getJSONObject(id);
+                String english = talent.optString("nameEnus");
+                if (!english.isEmpty()) {
+                    talent.put("localizedName", talent.getString("name")).put("name", english).put("locale", "ru");
+                }
+            }
+        }
         return result;
     }
 
@@ -93,6 +107,25 @@ final class TalentGuides {
         return result;
     }
 
+    static String description(String html) {
+        // The Russian database embeds all three plural forms; choose the one for the preceding count.
+        Matcher words = Pattern.compile("<!--singular:([^>]+)-->(.*?)<!--singular-->").matcher(html);
+        StringBuffer result = new StringBuffer();
+        while (words.find()) {
+            String[] forms = words.group(1).split(":", -1);
+            Matcher count = Pattern.compile("(\\d+)\\s*$").matcher(html.substring(0, words.start()));
+            String replacement = words.group(2);
+            if (forms.length == 3 && count.find()) {
+                int value = Integer.parseInt(count.group(1)) % 100;
+                int form = value >= 11 && value <= 14 ? 2 : value % 10 == 1 ? 0 : value % 10 >= 2 && value % 10 <= 4 ? 1 : 2;
+                replacement = forms[form];
+            }
+            words.appendReplacement(result, Matcher.quoteReplacement(replacement));
+        }
+        words.appendTail(result);
+        return Jsoup.parseBodyFragment(result.toString()).text().trim();
+    }
+
     static JSONObject treeData(String name, JSONObject data, JSONArray trees) throws Exception {
         JSONArray specs = new JSONArray();
         for (int i = 0; i < trees.length(); i++) {
@@ -106,6 +139,9 @@ final class TalentGuides {
                 if (requires != null && requires.length() > 1) throw new IOException("Unsupported talent prerequisites");
                 JSONObject talent = new JSONObject().put("id", node.getInt("id")).put("name", node.getString("name"))
                     .put("row", node.getInt("row")).put("col", node.getInt("col")).put("maxRanks", max).put("desc", descriptions);
+                if ("ru".equals(node.optString("locale"))) {
+                    talent.put("localizedName", node.getString("localizedName")).put("locale", "ru");
+                }
                 if (requires != null && requires.length() == 1) {
                     JSONObject req = requires.getJSONObject(0);
                     talent.put("prereq", req.getInt("id"));

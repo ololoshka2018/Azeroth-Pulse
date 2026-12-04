@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         preferences = getSharedPreferences("pulse", MODE_PRIVATE);
-        talentCache = getSharedPreferences("talentCatalogWowheadV2", MODE_PRIVATE);
+        talentCache = getSharedPreferences("talentCatalogWowheadRuV3", MODE_PRIVATE);
         talentChanges = new TalentChanges(talentCache);
         appUpdates = new AppUpdates(preferences, network, main, this::publishState, BuildConfig.VERSION_NAME);
         apkUpdater = new ApkUpdater(this, network, main, this::publishState);
