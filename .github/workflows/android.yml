@@ -33,6 +33,7 @@ jobs:
       - name: Validate bundled builds and census extraction
         run: |
           node --test server/server.test.mjs
+          node --test tests/talents.test.cjs
           python3 tests/check_talents.py
           node tests/extractor.cjs
           node --check app/src/main/assets/ui/profile.js

@@ -621,7 +621,7 @@ window.acceptPulseState = encoded => {
   state.news ||= {items:[], unread:0, untranslated:0, status:'saved', translationStatus:'idle'};
   state.drops ||= {campaigns:[], offline:false};
   state.sourceStatus ||= {};
-  state.appUpdates ||= {installed:'1.2.1', status:'saved', available:false};
+  state.appUpdates ||= {installed:'1.2.2', status:'saved', available:false};
   if (!Object.hasOwn(THEMES, state.theme)) state.theme = 'classic';
   state.characters ||= {characters:[],selected:'',results:[],status:'saved'};
   state.talentChanges ||= {entries:[], unread:0, latest:0};

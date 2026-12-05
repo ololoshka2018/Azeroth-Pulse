@@ -38,6 +38,7 @@ jobs:
           packages: platform-tools platforms;android-35 build-tools;35.0.0
       - name: Validate code and build unsigned release
         run: |
+          node --test tests/talents.test.cjs
           python3 tests/check_talents.py
           node tests/extractor.cjs
           bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
