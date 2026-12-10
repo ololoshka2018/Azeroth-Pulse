@@ -1,10 +1,10 @@
-# Azeroth Pulse — WoW Forever
+# Azeroth Pulse для Android: билды и таланты WoW: Forever
 
 Фанатское Android-приложение на русском для World of Warcraft: Forever. Открывайте билды Wowhead, проверяйте экипировку персонажа и читайте новости Blizzard с телефона.
 
 **Стабильная версия: 1.2.2 · Android 8 и новее**
 
-[Скачать APK](https://github.com/ololoshka2018/Azeroth-Pulse/releases/latest) · [Что нового в релизе](https://github.com/ololoshka2018/Azeroth-Pulse/releases) · [Сообщить об ошибке](https://github.com/ololoshka2018/Azeroth-Pulse/issues)
+[Последний релиз для Android](https://github.com/ololoshka2018/Azeroth-Pulse/releases/latest) · [Что нового в релизе](https://github.com/ololoshka2018/Azeroth-Pulse/releases) · [Сообщить об ошибке](https://github.com/ololoshka2018/Azeroth-Pulse/issues)
 
 ## Что нового в 1.2.2
 
@@ -40,7 +40,7 @@
 
 ## Установка и обновления
 
-**Первая установка:** скачайте APK из [последнего стабильного выпуска](https://github.com/ololoshka2018/Azeroth-Pulse/releases/latest) и откройте его на телефоне. Если Android запросит разрешение на установку из этого источника, подтвердите его.
+**Первая установка:** откройте [последний стабильный релиз](https://github.com/ololoshka2018/Azeroth-Pulse/releases/latest), разверните **Assets** и скачайте файл **Azeroth-Pulse-….apk** (не «Source code»). Затем откройте APK на телефоне. Если Android запросит разрешение на установку из этого источника, подтвердите его.
 
 **Обновление:** нажмите номер версии в шапке или откройте **Настройки → Обновления → Проверить обновления**. Приложение проверит целостность и подпись APK и откроет системный установщик. Если обновляетесь вручную, скачайте APK из последнего стабильного выпуска и установите поверх предыдущей версии, не удаляя приложение.
 
